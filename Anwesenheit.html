@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="de-CH">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Klassenbuch</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6fb;color:#23263b;font:16px system-ui,sans-serif}
+main{max-width:1150px;margin:auto;padding:22px}
+h1,h2{margin:0 0 12px} h1{font-size:2rem}
+header,nav,.controls,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+header{justify-content:space-between} nav{margin:12px 0 18px}
+section{background:white;border:1px solid #dfe2ed;border-radius:12px;padding:18px;margin-bottom:14px}
+button,input,select,textarea{font:inherit;border:1px solid #ccd0e0;border-radius:7px;padding:8px;color:inherit;background:white;min-height:44px}
+button{cursor:pointer;font-weight:600} button:disabled{opacity:.55;cursor:default}
+button[aria-current],.primary{background:#5045b5;color:white;border-color:#5045b5}
+:focus-visible{outline:3px solid #7568dc;outline-offset:2px}
+label{display:grid;gap:4px;font-size:.9rem;font-weight:600}
+input,select,textarea{width:100%;min-width:0} textarea{resize:vertical}
+.controls{align-items:end;margin-bottom:14px}
+.controls label{flex:1;min-width:145px}
+.actions{margin:10px 0}
+.row{display:grid;grid-template-columns:minmax(125px,1fr) minmax(400px,3fr) minmax(120px,1fr);gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eceef5}
+.row strong{overflow-wrap:anywhere}
+.buttons{display:flex;flex-wrap:wrap;gap:5px}
+.buttons button{flex:1;font-size:.83rem;padding:6px}
+.selected.Anwesend{background:#ddf4e9;color:#17553b}
+.selected.Verspätet{background:#fff0c9;color:#734a00}
+.selected.Entschuldigt{background:#e4efff;color:#1f4e8c}
+.selected.Unentschuldigt{background:#ffdde4;color:#8b1d35}
+small,#message{color:#49536b} .scroll{overflow:auto}
+table{border-collapse:collapse;width:100%} th,td{padding:9px;text-align:left;border-bottom:1px solid #dfe2ed}
+dialog{max-width:min(470px,94vw);width:100%;border:1px solid #ccd0e0;border-radius:12px;padding:20px}
+dialog::backdrop{background:#18183188} dialog label{margin:8px 0}
+@media(max-width:750px){.row{grid-template-columns:1fr}.buttons{display:grid;grid-template-columns:1fr 1fr}main{padding:12px}}
+@media print{nav,header,#message,.controls,.actions{display:none!important}body{background:white}main{padding:0}section{border:0}.scroll{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}}
+</style>
+<main>
+<header><h1>Klassenbuch</h1><span id="saved" role="status"></span></header>
+<nav aria-label="Hauptnavigation" id="nav"></nav>
+<p id="message" role="status"></p>
+<div id="page"></div>
+</main>
+<dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><label id="editLabel"></label><div class="actions"><button type="button" id="cancel">Abbrechen</button><button class="primary">Speichern</button></div></form></dialog>
+<script>
+const $ = id => document.getElementById(id)
+const key = 'klassenbuch-anwesenheit-v1'
+const states = ['Anwesend','Verspätet','Entschuldigt','Unentschuldigt']
+const codes = ['present','late','excused','absent']
+const lessons = Array.from({length:8}, (_,i) => 'Lektion ' + (i+1))
+const uid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,'0')).join('')
+const day = (d = new Date()) => [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')
+const makeClass = (name, names=[]) => ({id:uid(),name,archived:false,lessons:[...lessons],students:names.map(name=>({id:uid(),name}))})
+const sample = () => ({version:1,sessions:[],classes:[
+makeClass('7a Mathematik','Amelie Baumann,Ben Keller,Charlotte Meier,David Steiner,Elena Fischer,Emil Huber,Fabienne Müller,Finn Schmid,Hannah Weber,Ida Brunner,Jonas Frei,Lea Zimmermann,Liam Graf,Mia Schneider,Noah Roth,Sofia Berger'.split(',')),
+makeClass('8b Sport','Aylin Yilmaz,Chiara Bianchi,Dario Suter,Ella Hofmann,Elias Kunz,Emma Schärer,Ilias Demir,Jana Schuler,Julian Haas,Laura Huber,Luca Moretti,Mara Vogel,Milo Weber,Nina Koch,Oliver Winkler,Sara Lehmann,Theo Berger'.split(','))]})
+function valid(data){
+  const id = s => typeof s==='string' && /^[a-f0-9]{32}$/.test(s)
+  const name = s => typeof s==='string' && s.trim().length>0
+  if(data?.version!==1 || !Array.isArray(data.classes) || !Array.isArray(data.sessions)) return false
+  return data.classes.every(c=>c && id(c.id) && name(c.name) && typeof c.archived==='boolean' &&
+    Array.isArray(c.students) && c.students.every(s=>s && id(s.id) && name(s.name)) &&
+    Array.isArray(c.lessons) && c.lessons.length && c.lessons.every(name)) &&
+    data.sessions.every(s=>{
+      if(!s || typeof s.date!=='string' || !/^\d{4}-\d\d-\d\d$/.test(s.date) || !s.entries || typeof s.entries!=='object' || Array.isArray(s.entries)) return false
+      const c=data.classes.find(c=>c.id===s.classId)
+      return c?.lessons.includes(s.lesson) && Object.entries(s.entries).every(([id,e])=>c.students.some(t=>t.id===id) && e &&
+        codes.includes(e.status) && typeof e.note==='string' && (e.minutes===undefined || Number.isSafeInteger(e.minutes) && e.minutes>=0))
+    })
+}
+let data, blocked=false
+let view='Anwesenheit', classId='', date=day(), lesson=lessons[0], period='Woche', reportDate=day()
+function save(replace=false){
+  if(blocked && !replace){$('saved').textContent='Speicher prüfen';return}
+  try{localStorage.setItem(key,JSON.stringify(data));blocked=false;$('saved').textContent='Gespeichert'}
+  catch{$('saved').textContent='Speichern fehlgeschlagen';$('message').textContent='Sichere deine aktuellen Daten über Datensicherung.'}
+}
+try{
+  const raw=localStorage.getItem(key)
+  data=raw===null?sample():JSON.parse(raw)
+  if(!valid(data))throw Error()
+  if(raw===null)save();else $('saved').textContent='Gespeichert'
+}catch{
+  data={version:1,classes:[],sessions:[]};blocked=true
+  $('saved').textContent='Speicher prüfen'
+  $('message').textContent='Gespeicherte Daten konnten nicht geladen werden. Du kannst ein Backup importieren.'
+}
+function el(tag,text,attrs={}){
+  const node=document.createElement(tag)
+  if(text!==undefined)node.textContent=text
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v)
+  return node
+}
+function button(text,action,style=''){
+  const node=el('button',text,{type:'button',class:style});node.onclick=action;return node
+}
+function box(parent,cls=''){const node=el('div',undefined,{class:cls});parent.append(node);return node}
+function field(parent,title,node){const label=el('label',title);label.append(node);parent.append(label);return node}
+function select(parent,title,items,value,change){
+  const input=el('select')
+  for(const [id,label] of items)input.append(el('option',label,{value:id}))
+  input.value=value;input.onchange=()=>{change(input.value);render()}
+  field(parent,title,input)
+}
+function dateField(parent,title,value,change){
+  const input=field(parent,title,el('input',undefined,{type:'date',value,min:'1900-01-01',max:'2200-12-31'}))
+  input.onchange=()=>{if(input.value && input.validity.valid){change(input.value);render()}}
+}
+function edit(title,label,value,saveValue,multiline=false){
+  $('editTitle').textContent=title
+  $('editLabel').textContent=label
+  const input=el(multiline?'textarea':'input',undefined,multiline?{rows:8,required:''}:{maxlength:100,required:''})
+  input.value=value;$('editLabel').append(input)
+  $('editForm').onsubmit=e=>{
+    e.preventDefault()
+    if(input.value.trim() && saveValue(input.value.trim())!==false){$('editor').close();save();render()}
+  }
+  $('cancel').onclick=()=>$('editor').close()
+  $('editor').showModal();input.focus()
+}
+function section(title){
+  const s=el('section');s.append(el('h2',title));$('page').append(s);return s
+}
+function chooseClass(parent,classes,c){
+  select(parent,'Klasse',classes.map(c=>[c.id,c.name+(c.archived?' (archiviert)':'')]),c.id,id=>classId=id)
+}
+function session(c,name=lesson){return data.sessions.find(s=>s.classId===c.id && s.date===date && s.lesson===name)}
+function entries(c){
+  let s=session(c)
+  if(!s){
+    s={classId:c.id,date,lesson,entries:Object.fromEntries(c.students.map(t=>[t.id,{status:'present',note:''}]))}
+    data.sessions.push(s)
+  }
+  return s.entries
+}
+function lessonEditor(c){
+  edit('Neue Lektion','Name der Lektion','',name=>{
+    if(c.lessons.some(l=>l.toLowerCase()===name.toLowerCase())){alert('Diese Lektion gibt es bereits.');return false}
+    c.lessons.push(name);lesson=name
+  })
+}
+function attendance(c,classes){
+  const s=section('Anwesenheit')
+  if(!c){s.append(el('p','Lege unter Klassen eine aktive Klasse an.'));return}
+  if(!c.lessons.includes(lesson))lesson=c.lessons[0]
+  const controls=box(s,'controls')
+  chooseClass(controls,classes,c)
+  dateField(controls,'Datum',date,v=>date=v)
+  select(controls,'Lektion / Einheit',c.lessons.map(l=>[l,l]),lesson,v=>lesson=v)
+  controls.append(button('Lektion hinzufügen',()=>lessonEditor(c)))
+  const current=session(c)
+  const prior=c.lessons.slice(0,c.lessons.indexOf(lesson)).reverse().map(l=>session(c,l)).find(Boolean)
+  const summary=el('p');s.append(summary)
+  function updateSummary(){
+    const recorded=session(c)
+    const counts=codes.map(code=>c.students.filter(t=>(recorded?recorded.entries[t.id]?.status:'present')===code).length)
+    summary.textContent=states.map((name,i)=>name+' '+counts[i]).join(' · ') + (recorded?'':' · Lektion noch nicht erfasst')
+  }
+  updateSummary()
+  const actions=box(s,'actions')
+  const all=button('Alle anwesend',()=>{
+    const list=entries(c)
+    for(const t of c.students)list[t.id]={status:'present',note:list[t.id]?.note||''}
+    save();render()
+  },'primary')
+  all.disabled=!c.students.length
+  const copy=button('Vorherige Lektion übernehmen',()=>{
+    const list=entries(c)
+    for(const t of c.students)if(prior.entries[t.id]){
+      const status=prior.entries[t.id].status
+      const old=list[t.id]
+      list[t.id]={status,note:old?.note||'',minutes:status==='late' && old?.status==='late'?old.minutes:undefined}
+    }
+    save();render()
+  })
+  copy.disabled=!prior || date!==day() || !c.students.length
+  actions.append(all,copy)
+  for(const t of c.students){
+    const old=current?current.entries[t.id]:{status:'present',note:''}
+    const row=box(s,'row');row.append(el('strong',t.name))
+    const buttons=box(row,'buttons')
+    buttons.setAttribute('role','group');buttons.setAttribute('aria-label','Status für '+t.name)
+    states.forEach((name,i)=>{
+      const active=old?.status===codes[i]
+      const control=button(name,()=>{
+        const list=entries(c)
+        list[t.id]={status:codes[i],note:list[t.id]?.note||'',minutes:codes[i]==='late'?list[t.id]?.minutes:undefined}
+        save();render()
+      },active?'selected '+name:'')
+      control.setAttribute('aria-pressed',String(active));buttons.append(control)
+    })
+    if(old?.status==='late'){
+      const minutes=el('input',undefined,{type:'number',min:0,step:1,placeholder:'Minuten','aria-label':'Verspätungsminuten für '+t.name})
+      minutes.value=old.minutes??''
+      minutes.oninput=()=>{
+        if(minutes.validity.valid && (minutes.value==='' || Number.isSafeInteger(minutes.valueAsNumber))){
+          entries(c)[t.id].minutes=minutes.value===''?undefined:minutes.valueAsNumber;save()
+        }
+      }
+      buttons.append(minutes)
+    }
+    const note=el('input',undefined,{placeholder:'Notiz hinzufügen',maxlength:280,'aria-label':'Notiz für '+t.name})
+    note.value=old?.note||''
+    note.oninput=()=>{
+      const list=entries(c);list[t.id]??={status:'present',note:''}
+      list[t.id].note=note.value;save();updateSummary()
+    }
+    row.append(note)
+  }
+}
+function settings(c){
+  const s=section('Klassen einrichten'), controls=box(s,'controls')
+  if(c)chooseClass(controls,data.classes,c)
+  controls.append(button('Neue Klasse',()=>edit('Neue Klasse','Klassenname','',name=>{
+    const c=makeClass(name);data.classes.push(c);classId=c.id
+  }),'primary'))
+  if(!c)return
+  const actions=box(s,'actions')
+  actions.append(
+    button('Umbenennen',()=>edit('Klasse umbenennen','Klassenname',c.name,v=>c.name=v)),
+    button(c.archived?'Reaktivieren':'Archivieren',()=>{c.archived=!c.archived;save();render()}),
+    button('Klasse löschen',()=>{if(confirm('Klasse und alle Anwesenheiten löschen?')){
+      data.classes=data.classes.filter(x=>x!==c);data.sessions=data.sessions.filter(s=>s.classId!==c.id);save();render()
+    }}))
+  const students=section('Schüler:innen')
+  const add=box(students,'actions')
+  add.append(button('Person hinzufügen',()=>edit('Person hinzufügen','Name','',name=>c.students.push({id:uid(),name})),'primary'),
+    button('Namensliste einfügen',()=>edit('Namensliste einfügen','Ein Name pro Zeile','',value=>{
+      for(const line of value.split(/\r?\n/))if(line.trim())c.students.push({id:uid(),name:line.trim()})
+    },true)))
+  for(const t of c.students){
+    const row=box(students,'actions');row.append(el('strong',t.name),button('Bearbeiten',()=>edit('Person bearbeiten','Name',t.name,v=>t.name=v)))
+  }
+  const units=section('Lektionen / Einheiten')
+  units.append(button('Lektion hinzufügen',()=>lessonEditor(c),'primary'))
+  for(const name of c.lessons){
+    const row=box(units,'actions');row.append(el('strong',name),button('Umbenennen',()=>edit('Lektion umbenennen','Name',name,value=>{
+      if(c.lessons.some(l=>l!==name && l.toLowerCase()===value.toLowerCase())){alert('Diese Lektion gibt es bereits.');return false}
+      c.lessons[c.lessons.indexOf(name)]=value
+      for(const s of data.sessions)if(s.classId===c.id && s.lesson===name)s.lesson=value
+      if(lesson===name)lesson=value
+    })))
+  }
+}
+function download(filename,content,type){
+  const url=URL.createObjectURL(new Blob([content],{type}))
+  const link=el('a',undefined,{href:url,download:filename});document.body.append(link);link.click();link.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
+function report(c){
+  const s=section('Auswertung')
+  if(!c){s.append(el('p','Es gibt noch keine Klassen.'));return}
+  const controls=box(s,'controls')
+  chooseClass(controls,data.classes,c)
+  select(controls,'Zeitraum',['Woche','Monat','Semester','Gesamt'].map(x=>[x,x]),period,v=>period=v)
+  if(period!=='Gesamt')dateField(controls,'Bezugsdatum',reportDate,v=>reportDate=v)
+  const ref=new Date(reportDate+'T12:00:00'),y=ref.getFullYear(),m=ref.getMonth()
+  let start,end
+  if(period==='Woche'){
+    start=new Date(ref);start.setDate(start.getDate()-(start.getDay()+6)%7)
+    end=new Date(start);end.setDate(end.getDate()+6)
+  }
+  if(period==='Monat'){start=new Date(y,m,1);end=new Date(y,m+1,0)}
+  if(period==='Semester'){
+    start=new Date(m===0?y-1:y,m===0||m>=7?7:1,1)
+    end=new Date(start.getFullYear(),start.getMonth()+6,0)
+  }
+  const sessions=data.sessions.filter(x=>x.classId===c.id && (!start || x.date>=day(start) && x.date<=day(end)))
+  s.append(el('p',c.name+' · '+(start?day(start)+' bis '+day(end):'Alle Daten')+' · '+sessions.length+' erfasste Lektion(en)'))
+  const rows=[['Schüler:in',...states,'Gesamt']]
+  const totals=[0,0,0,0,0]
+  for(const t of c.students){
+    const counts=codes.map(code=>sessions.filter(x=>x.entries[t.id]?.status===code).length)
+    counts.push(counts.reduce((a,b)=>a+b,0))
+    counts.forEach((n,i)=>totals[i]+=n);rows.push([t.name,...counts])
+  }
+  rows.push(['Summe Klasse',...totals])
+  const actions=box(s,'actions')
+  actions.append(button('Drucken',()=>window.print()),button('CSV exportieren',()=>{
+    const cell=v=>typeof v==='number'?v:'"'+v.replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"'
+    download('Anwesenheit.csv','\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8')
+  },'primary'))
+  const table=el('table');box(s,'scroll').append(table)
+  const head=el('thead'),body=el('tbody');table.append(head,body)
+  rows.forEach((r,i)=>{const tr=el('tr');(i?body:head).append(tr);r.forEach((v,j)=>tr.append(el(!i||!j?'th':'td',v)))})
+}
+function backup(){
+  const s=section('Datensicherung')
+  s.append(el('p','Die Daten liegen in diesem Browser. Sichere sie als JSON, bevor du den Browser oder das Gerät wechselst.'))
+  const controls=box(s,'actions')
+  const picker=el('input',undefined,{type:'file',accept:'.json,application/json',hidden:''})
+  picker.style.display='none'
+  picker.onchange=async()=>{
+    const file=picker.files[0];picker.value=''
+    if(!file)return
+    try{
+      const imported=JSON.parse(await file.text())
+      if(!valid(imported))throw Error()
+      if(confirm('Aktuelle Daten durch das Backup ersetzen?')){data=imported;classId='';save(true);render()}
+    }catch{alert('Wähle eine gültige JSON-Datei aus dem Klassenbuch.')}
+  }
+  controls.append(button('JSON exportieren',()=>download('Klassenbuch-'+day()+'.json',JSON.stringify(data,null,2),'application/json'),'primary'),
+    button('JSON importieren',()=>picker.click()),picker,
+    button('Beispieldaten laden',()=>{if(confirm('Aktuelle Daten durch Beispieldaten ersetzen?')){data=sample();classId='';save(true);render()}}))
+}
+function render(){
+  $('nav').replaceChildren();$('page').replaceChildren()
+  for(const name of ['Anwesenheit','Klassen','Auswertung','Datensicherung']){
+    const tab=button(name,()=>{view=name;render()})
+    if(name===view)tab.setAttribute('aria-current','page')
+    $('nav').append(tab)
+  }
+  const active=data.classes.filter(c=>!c.archived)
+  const list=view==='Anwesenheit'?active:data.classes
+  const c=list.find(c=>c.id===classId)||list[0]
+  if(view==='Anwesenheit')attendance(c,active)
+  if(view==='Klassen')settings(c)
+  if(view==='Auswertung')report(c)
+  if(view==='Datensicherung')backup()
+}
+render()
+</script>
+</html>
