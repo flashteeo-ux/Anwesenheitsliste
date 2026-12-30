@@ -1,5 +1,11 @@
 # Anwesenheitsliste
 
+## Live-Version
+
+[Anwesenheit öffnen](https://anwesenheit-live.flashteeo.workers.dev/) oder die [Anleitung und den Quellcode](./live/) ansehen. Lehrperson und Eingangsgerät verbinden sich über einen sechsstelligen Code. Die Live-Version verwendet Cloudflare Workers und Supabase.
+
+## Offline-Version
+
 Mit diesem digitalen Klassenbuch können Lehrpersonen die Anwesenheit pro Klasse und Lektion erfassen und auswerten. Die gesamte Anwendung steckt in einer HTML-Datei mit eingebettetem CSS und JavaScript. Sie läuft offline im Browser, ohne Installation oder Anmeldung.
 
 ## Erste Schritte

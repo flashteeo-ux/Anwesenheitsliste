@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="de-CH">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anwesenheit</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7fb;color:#142945;font:16px/1.5 system-ui,sans-serif}
+header{background:white;border-bottom:1px solid #dde4ef}
+nav,main{width:min(100% - 32px,980px);margin:auto}
+nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{min-height:76px;padding:10px 0}
+main{padding:36px 0}
+h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1px;margin:6px 0}
+h2{font-size:21px;margin:12px 0}
+p{color:#526680;margin:8px 0 20px}
+button,input,select,textarea{font:inherit;color:inherit;padding:12px 16px;border:1px solid #cbd6e6;border-radius:12px;background:white;min-height:48px;max-width:100%}
+input,select,textarea,label{display:block;width:100%;margin:6px 0 15px}
+button{font-weight:600;cursor:pointer;overflow-wrap:anywhere}
+button:hover{border-color:#2459ba;box-shadow:0 3px 12px #19417915}
+button:disabled{opacity:.7;cursor:default}
+.primary{background:#193e84;color:white;border-color:#193e84}
+.danger{color:#a32632}
+#brand{border:0;padding:0;font-size:20px;letter-spacing:-.7px}
+#brand b,.icon{display:inline-grid;place-items:center;background:#204994;border-radius:12px;color:white;width:38px;height:38px;margin-right:8px}
+small,#net{display:block;font-size:14px;font-weight:500;color:#526680}
+#net{color:#16634e}
+#toast{position:sticky;top:8px;padding:12px 18px;background:#fff1ce;border:1px solid #e4c782;border-radius:10px;z-index:3}
+.box,dialog,.role{background:white;border:1px solid #d9e1ec;border-radius:20px;padding:24px;box-shadow:0 5px 20px #19355906}
+dialog,.narrow{width:min(100%,500px);margin:auto}
+dialog{width:min(94%,520px);max-height:90vh}
+dialog::backdrop{background:#112a4c72}
+.roles,.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin:22px 0}
+.role{text-align:left;padding:30px}
+.role strong{display:block;font-size:23px;margin:25px 0 6px}
+.role i{float:right;font-style:normal;color:#234e9e;font-size:25px}
+.icon{width:56px;height:56px;background:#e6eeff;color:#254da0}
+.role:nth-child(even) .icon{background:#ddf6ee;color:#11634d}
+.home{max-width:760px;margin:7vh auto}
+.cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));margin-top:20px}
+.cards button{min-height:108px;font-size:18px}
+.line{width:100%;display:grid;text-align:left;grid-template-columns:2fr 2fr 1fr 1.6fr;align-items:center;gap:10px;margin:8px 0}
+.line em{grid-column:1/-1;color:#994509;font-size:14px;font-style:normal}
+.pill{padding:5px 10px;border-radius:8px;background:#edf1f6;font-size:14px}
+.green{background:#dcf7e8;color:#105539}
+.red{background:#ffe7e7;color:#95272e}
+.blue{background:#e1edff;color:#194794}
+.orange{background:#fff0cb;color:#8b4303}
+.code{font-size:32px;letter-spacing:6px;font-weight:700}
+#clock{font-variant-numeric:tabular-nums}
+@media(max-width:620px){
+ .home{margin:0}.role{padding:20px}.role strong{margin:10px 0}
+ .line,.cards{grid-template-columns:1fr 1fr}
+ .cards button{padding:10px;font-size:16px}
+ .box{padding:16px}nav{gap:4px}#net{font-size:12px}
+}
+dialog{color:inherit}
+h2,p,.box{overflow-wrap:anywhere}
+.history{margin:4px 0;text-align:left}
+.running{background:#e5f6ef;border-color:#a8dac5;color:#105539}
+#problem{position:sticky;top:0;padding:12px;background:#ffeded;color:#922333;border-radius:10px;z-index:1}
+[aria-invalid=true]{border:2px solid #bd3939}
+dialog .row{position:sticky;bottom:0;background:white;padding:10px 0}
+dialog[aria-busy=true] form{pointer-events:none;opacity:.65}
+@media(max-width:500px){dialog,.line{padding:12px}.line{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pill{padding:5px}.grid .row button{flex-grow:1}}
+</style>
+<header><nav><button id="brand"><b>✓</b>Anwesenheit</button><span id="net" role="status"></span></nav></header>
+<main><div id="toast" role="alert" hidden></div><div id="view"></div></main>
+<dialog id="modal"></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const view=$('view'), modal=$('modal')
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const btn=(text,fn,style='')=>'<button type="button" class="'+style+'" onclick="'+fn+'">'+text+'</button>'
+const back=()=>btn('← Zurück','home()')
+const abbrechen=()=>btn('Abbrechen','modal.close()')
+const input=(label,id,type,value='')=>'<label>'+label+'<input id="'+id+'" type="'+type+'" value="'+esc(value)+'"></label>'
+const fmt=(t,opts)=>new Date(t).toLocaleString('de-CH',{timeZone:'Europe/Zurich',...opts})
+const zeit=t=>t?fmt(t,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):'–'
+const datum=t=>fmt(t,{day:'2-digit',month:'2-digit',year:'numeric'})
+const minuten=(t,start)=>Math.max(0,Math.floor((t-start)/60000))
+function uhrzeit(tag,wert){
+ if(!wert)return null
+ const [h,m]=wert.split(':').map(Number)
+ let t=Math.floor(tag/60000)*60000
+ for(let i=0;i<2;i++){
+  const [a,b]=zeit(t).split(':').map(Number)
+  t+=((h-a)*60+m-b)*60000
+ }
+ return t
+}
+let client,mode='',data,active,offset=0,code='',busy=false
+let tablet=JSON.parse(localStorage.getItem('tafel')||'null')
+let queue=JSON.parse(localStorage.getItem('wartend')||'[]')
+const jetzt=()=>Date.now()+offset
+function meldung(text=''){
+ $('toast').hidden=!text
+ $('toast').textContent=text
+}
+function seite(name){
+ applied=request
+ mode=name
+ $('net').textContent=''
+ meldung()
+ view.replaceChildren()
+ if(name==='dashboard'||name==='live')$('net').textContent='Lädt …'
+}
+function fenster(html,action){
+ modal.innerHTML='<form><div id="problem" role="alert" hidden></div>'+html+'</form>'
+ const form=modal.querySelector('form')
+ const submit=form.querySelector('.primary')
+ if(submit){
+  const save=action||submit.onclick
+  submit.onclick=null
+  submit.type='submit'
+  form.onsubmit=async e=>{
+   e.preventDefault()
+   if(modal.ariaBusy==='true')return
+   modal.ariaBusy='true'
+   $('problem').hidden=true
+   const title=submit.textContent
+   submit.textContent='Bitte warten …'
+   submit.disabled=true
+   try{await save()}catch(err){fehler(err.message)}
+   finally{modal.ariaBusy='false';submit.disabled=false;submit.textContent=title}
+  }
+ }
+ modal.oncancel=e=>{if(modal.ariaBusy==='true')e.preventDefault()}
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+}
+function fehler(text,id){
+ if(!modal.open)return meldung(text)
+ $('problem').hidden=false
+ $('problem').textContent=text
+ if(id){
+  const el=$(id)
+  el.setAttribute('aria-invalid','true')
+  el.oninput=()=>el.removeAttribute('aria-invalid')
+  el.focus()
+ }
+}
+async function api(action,body={},auth=false){
+ const headers={'Content-Type':'application/json'}
+ if(auth){
+   const {data}=await client.auth.getSession()
+   if(!data.session)throw Error('Bitte erneut anmelden')
+   headers.Authorization='Bearer '+data.session.access_token
+ }
+ let res
+ try{res=await fetch('/api',{method:'POST',headers,body:JSON.stringify({...body,action}),signal:AbortSignal.timeout(12000)})}catch{throw Error("Keine Antwort vom Server. Bitte Verbindung prüfen und erneut versuchen.")}
+ if(!res.ok)throw Error('Server nicht erreichbar')
+ const r=await res.json()
+ if(r.error)throw Error(r.error)
+ if(r.now)offset=r.now-Date.now()
+ return r
+}
+window.onunhandledrejection=e=>{
+ const message=e.reason.message||'Verbindung prüfen'
+ if(modal.open)fehler(message)
+ else meldung(message)
+}
+const icon=d=>'<span class="icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg></span>'
+function home(){
+ seite('home')
+ view.innerHTML='<div class="home"><h1>Willkommen</h1><p>Wie möchtest du die Anwesenheit erfassen?</p><div class="roles">'+
+ btn(icon('M4 21v-2a7 6 0 0 1 14 0v2M11 3a4 4 0 1 0 .01 0M17 10l2 2 4-5')+'<i>→</i><strong>Lehrperson</strong><small>Klassen verwalten und Live-Liste öffnen</small>','login()','role')+
+ btn(icon('M5 2h14v20H5zM10 19h4M8 10l3 3 5-6')+'<i>→</i><strong>Eingangsgerät</strong><small>'+(tablet?'Sitzung fortsetzen':'Mit sechsstelligem Code verbinden')+'</small>','eingang()','role')+'</div></div>'
+}
+$('brand').onclick=home
+async function login(register=false){
+ seite('login')
+ view.innerHTML='<div class="narrow box">'+back()+'<h1>'+(register?'Konto erstellen':'Lehrperson')+'</h1><p id="info">Zugang wird geprüft …</p><form id="login" hidden>'+input('E-Mail','mail','email')+input(register?'Passwort · mindestens 8 Zeichen':'Passwort','pass','password')+
+ (register?input('Passwort wiederholen','repeat','password'):'')+
+ '<div class="row"><button class="primary">'+(register?'Konto erstellen':'Anmelden')+'</button>'+btn(register?'Zum Login':'Konto erstellen','login('+!register+')')+'</div></form></div>'
+ const form=$('login')
+ if(!client){
+  const config=await api('config')
+  if(form!==$('login'))return
+  const lib=document.createElement('script')
+  lib.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js'
+  await new Promise((ok,fail)=>{lib.onload=ok;lib.onerror=()=>fail(Error('Anmeldung nicht verfügbar'));document.head.append(lib)})
+  client=supabase.createClient(config.url,config.key,{auth:{persistSession:false,detectSessionInUrl:false}})
+ }
+ if(form!==$('login'))return
+ if((await client.auth.getSession()).data.session)return dashboard()
+ $('info').textContent=register?'Gib deine E-Mail-Adresse ein und wähle ein Passwort. Dein Konto startet mit einer leeren Klassenliste.':'Melde dich an oder erstelle ein eigenes Konto.'
+ form.hidden=false
+ for(const el of form.querySelectorAll('input')){
+  el.required=true
+  el.autocomplete=el.id==='mail'?'email':register?'new-password':'current-password'
+ }
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const email=$('mail').value.trim(),password=$('pass').value
+  if(register&&password.length<8)return meldung('Bitte mindestens 8 Zeichen wählen.')
+  if(register&&password!==$('repeat').value)return meldung('Die Passwörter stimmen nicht überein.')
+  const submit=form.querySelector('.primary')
+  if(submit.disabled)return
+  submit.disabled=true
+  submit.textContent='Bitte warten …'
+  meldung()
+  try{
+   const result=register?await client.auth.signUp({email,password,options:{emailRedirectTo:'https://anwesenheit-live.flashteeo.workers.dev/'}}):await client.auth.signInWithPassword({email,password})
+   if(form!==$('login'))return
+   const err=result.error
+   if(err){
+    if(err.status===429)return meldung('Zu viele Versuche. Bitte später erneut probieren.')
+    if(err.code==='email_not_confirmed')return meldung('Bitte zuerst den Link in der Bestätigungs-E-Mail öffnen.')
+    if(err.code==='weak_password')return meldung('Bitte ein stärkeres Passwort wählen.')
+    if(err.code==='email_address_invalid'||err.code==='validation_failed')return meldung('Bitte die E-Mail-Adresse prüfen.')
+    if(register&&err.status>=500)return meldung('Bestätigung konnte nicht versendet werden. Bitte die E-Mail-Einstellungen in Supabase prüfen.')
+    return meldung(register?'Konto konnte nicht erstellt werden. Prüfe die Adresse oder versuche dich anzumelden.':'Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.')
+   }
+   if(!result.data.session){
+    await login(false)
+    $('mail').value=email
+    $('info').textContent='Bei einer neuen Adresse erhältst du einen Bestätigungslink. Öffne ihn und melde dich anschliessend hier an. Prüfe auch den Spamordner.'
+    return
+   }
+   client.channel('stand').on('postgres_changes',{event:'UPDATE',schema:'public',table:'signal'},refresh).subscribe()
+   await dashboard()
+   if(register&&mode==='dashboard'&&data)meldung('Konto erstellt. Du kannst jetzt deine erste Klasse anlegen.')
+  }finally{
+   submit.disabled=false
+   submit.textContent=register?'Konto erstellen':'Anmelden'
+  }
+ }
+}
+async function logout(){
+ home()
+ data=null
+ await client.removeAllChannels()
+ await client.auth.signOut()
+}
+async function dashboard(){
+ seite('dashboard')
+ active=null
+ code=''
+ await refresh()
+}
+let request=0,applied=0
+async function refresh(){
+ if(!['dashboard','live'].includes(mode))return
+ const ticket=++request
+ try{
+  const r=await api('state',{},true)
+  if(ticket<=applied)return
+  applied=ticket
+  if($('net').textContent.includes('unbestätigt'))meldung()
+  if(!['dashboard','live'].includes(mode))return
+  $('net').textContent='● Verbunden'
+  if(JSON.stringify([r.classes,r.sessions])===JSON.stringify([data?.classes,data?.sessions])&&view.children.length)return
+  data=r
+  if(mode==='dashboard') overview()
+  else if(session()) liste()
+  else dashboard()
+ }catch(e){if(ticket!==request)return;$('net').textContent='Stand unbestätigt · Verbindung prüfen';meldung(e.message)}
+}
+function session(){return data.sessions.find(s=>s.id===active)}
+function overview(){
+ function verlauf(live){
+  return data.sessions.map((s,i)=>{
+   if(!!s.end===live)return ''
+   const check=s.people.some(p=>p.pending||p.review)?' · Rückfrage':''
+   return btn((live?'● Live · ':'')+esc(s.title)+' · '+datum(s.start)+' · '+esc(s.lesson)+check+(live?' →':''),'openSession('+i+')',live?'history running':'history')
+  }).join(' ')
+ }
+ const laufend=verlauf(true)
+ view.innerHTML='<div class="row"><h1>Meine Klassen</h1>'+btn('Abmelden','logout()')+'</div>'+btn('+ Neue Klasse','editClass(-1)','primary')+
+ (laufend?'<h2>Laufende Kontrollen</h2>'+laufend:'')+
+ '<div class="grid">'+data.classes.map((c,i)=>'<div class="box"><h2>'+esc(c.title)+'</h2><p>'+c.names.length+' Mitglieder</p><div class="row">'+
+ (c.names.length?btn('Kontrolle starten','begin('+i+')','primary'):btn('Namen hinzufügen','editClass('+i+')','primary'))+
+ btn('Bearbeiten','editClass('+i+')')+'</div></div>').join('')+'</div><h2>Beendet · 14 Tage</h2>'+
+ (verlauf(false)||'<p>Noch keine abgeschlossenen Kontrollen.</p>')
+}
+function editClass(i){
+ const c=data.classes[i]||{names:[]}
+ fenster('<h2>'+(c.id?'Klasse bearbeiten':'Neue Klasse')+'</h2>'+input('Klassenname','title','text',c.title)+'<label>Namen, einer pro Zeile<textarea id="names" rows="7" placeholder="Mia Frei&#10;Leo Roth">'+esc(c.names.join('\n'))+'</textarea></label><p>Namen kannst du auch später ergänzen. Änderungen gelten ab der nächsten Kontrolle.</p><div class="row">'+abbrechen()+btn('Speichern','','primary')+(c.id?btn('Löschen','','danger'):'')+'</div>',async()=>{
+  const title=$('title').value.trim()
+  if(!title)return fehler('Bitte einen Klassennamen eingeben.','title')
+  const names=$('names').value.split('\n').map(n=>n.trim().replace(/\s+/g,' ')).filter(Boolean)
+  const seen=new Set()
+  for(const name of names){
+   if(seen.has(name.toLowerCase()))return fehler('Doppelter Name: '+name+'. Bitte mit einem Zusatz unterscheiden.','names')
+   seen.add(name.toLowerCase())
+  }
+  await api('class',{id:c.id,title,names},true)
+  modal.close()
+  await dashboard()
+  if(mode==='dashboard'&&data?.classes.some(x=>x.title===title))meldung(title+' gespeichert.')
+ })
+ if(c.id)modal.querySelector('.danger').onclick=()=>{
+  fenster('<h2>«'+esc(c.title)+'» löschen?</h2><p>Die Klasse und ihre Namensliste werden entfernt. Laufende Kontrollen bleiben offen. Beendete Kontrollen bleiben bis zum Ablauf der 14 Tage erhalten.</p><div class="row">'+abbrechen()+btn('Klasse löschen','','primary')+'</div>',async()=>{
+   await api('delete',{id:c.id},true)
+   modal.close();await dashboard()
+  })
+ }
+ $(c.id&&!c.names.length?'names':'title').focus()
+}
+function begin(i){
+ const c=data.classes[i]
+ const lessons=data.sessions.filter(s=>(s.classId?s.classId===c.id:s.title===c.title)&&datum(s.start)===datum(jetzt())).map(s=>s.lesson.toLowerCase())
+ let n=1
+ while(lessons.includes('lektion '+n))n++
+ fenster('<h2>'+esc(c.title)+'</h2><p>'+esc(c.names.join(' · '))+'</p>'+input('Lektion','lesson','text','Lektion '+n)+input('Beginn · '+datum(jetzt())+' · Schweizer Zeit','start','time','08:00')+'<div class="row">'+abbrechen()+btn('Starten','','primary')+'</div>',async()=>{
+  const lesson=$('lesson').value.trim()
+  if(!lesson)return fehler('Bitte eine Lektion eingeben.','lesson')
+  const start=uhrzeit(jetzt(),$('start').value)
+  if(!Number.isFinite(start)||zeit(start)!==$('start').value)return fehler('Bitte eine gültige Uhrzeit eingeben.','start')
+  const r=await api('start',{id:c.id,lesson,start},true)
+  modal.close()
+  active=r.id
+  seite('live')
+  await refresh()
+  if(r.existing&&session())meldung('Diese Lektion läuft bereits. Die bestehende Kontrolle wurde geöffnet.')
+ })
+}
+function openSession(i){
+ active=data.sessions[i].id
+ seite('live')
+ liste()
+}
+async function newCode(){
+ const s=session()
+ async function erstellen(){
+  await api('code',{session:s.id},true)
+  if(modal.open)modal.close()
+  await refresh()
+ }
+ if(s.paired)fenster('<h2>Gerät wechseln?</h2><p>Beim Verbinden des neuen Geräts wird das bisherige getrennt. Bitte zuerst alle Anmeldungen übertragen.</p><div class="row">'+abbrechen()+btn('Code erstellen','','primary')+'</div>',erstellen)
+ else {
+  const button=view.querySelector('.box button')
+  button.disabled=true
+  try{await erstellen()}finally{button.disabled=false}
+ }
+}
+function liste(){
+ const s=session()
+ const pair=s.paired?'Tablet gekoppelt':'Tablet verbinden'
+ view.innerHTML='<div class="row">'+btn('← Klassen','dashboard()')+(s.end?'Beendet':btn('Kontrolle beenden','finish()','primary'))+'</div><h1>'+esc(s.title)+'</h1><p>'+datum(s.start)+' · '+esc(s.lesson)+' · Beginn '+zeit(s.start)+'</p>'+
+ (s.end?'':'<div class="row box">'+(s.code&&s.until>jetzt()?'<div><small>Verbindungscode bis '+zeit(s.until)+'</small><strong class="code">'+s.code+'</strong></div>':pair)+btn('Neuer Code','newCode()')+'</div>')+
+ '<h2>Anwesenheit</h2><div id="rows"></div>'
+ zeichne()
+}
+function zeichne(){
+ const s=session()
+ if(!s||!$('rows'))return
+ s.people.forEach((p,i)=>{
+  let row=$('person'+i)
+  if(!row){
+   row=document.createElement('button')
+   row.className='line'
+   row.id='person'+i
+   row.onclick=()=>editPerson(i)
+   $('rows').append(row)
+  }
+  const late=p.time?minuten(p.time,s.start):0
+  const status=(p.credit??late)>0?'Verspätet':p.status
+  const color={Anwesend:'green',Verspätet:'orange',Abwesend:'red',Entschuldigt:'blue'}[status]||''
+  const text=p.status==='Unbekannt'?(jetzt()>=s.start?'Seit '+minuten(jetzt(),s.start)+' Min. offen':'Noch offen'):p.time?late+' Min.'+(p.credit!=null?' · '+p.credit+' angerechnet':''):p.credit!=null?p.credit+' angerechnet':'–'
+  row.innerHTML='<strong>'+esc(p.name)+'</strong><span class="pill '+color+'">'+esc(status)+'</span><span>'+zeit(p.time)+'</span><small>'+text+'</small>'+
+  (p.pending?'<em>Offline-Ankunft prüfen · '+zeit(p.pending.time)+'</em>':p.review?'<em>Doch eingetroffen · Minuten prüfen</em>':'')+(p.note?'<em>'+esc(p.note)+'</em>':'')
+ })
+}
+function editPerson(i){
+ const s=session(),p=s.people[i]
+ fenster('<h2>'+esc(p.name)+'</h2>'+
+ (p.pending?'<label>Nachgemeldete Ankunft '+datum(p.pending.time)+' um '+zeit(p.pending.time)+'<select id="choice"><option value="">Bitte entscheiden</option><option value="take">Ankunft übernehmen</option><option value="keep">Eintrag unten behalten</option></select></label>':'')+
+ '<label>Status<select id="status">'+['Anwesend','Entschuldigt','Abwesend','Unbekannt'].filter(x=>!s.end||x!=='Unbekannt').map(x=>'<option '+(p.status===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'+
+ input('Ankunft · Schweizer Zeit','time','time',p.time?zeit(p.time):'')+
+ input('Angerechnete Minuten · leer für automatisch','credit','number',p.credit)+
+ '<label>Private Notiz<textarea id="note" maxlength="300">'+esc(p.note)+'</textarea></label><div class="row">'+abbrechen()+btn('Speichern','', 'primary')+'</div>',async()=>{
+  await api('edit',{session:s.id,person:p.id,original:JSON.stringify(p),choice:$('choice')?.value,status:$('status').value,time:$('time').value===zeit(p.time)?p.time:uhrzeit(s.start,$('time').value),credit:$('credit').value===''?null:Number($('credit').value),note:$('note').value},true)
+  modal.close();await refresh()
+ })
+ $('time').oninput=()=>{if($('time').value)$('status').value='Anwesend'}
+ $('credit').min=0;$('credit').max=1440
+}
+function finish(){
+ const s=session(),offen=s.people.filter(p=>p.status==='Unbekannt')
+ fenster('<h2>Kontrolle beenden?</h2><p>'+(offen.length?'Bitte alle offenen Namen prüfen.':'Die Liste bleibt 14 Tage verfügbar.')+'</p>'+
+ (offen.length?btn('Offene als abwesend markieren','markiereOffene()'):'')+offen.map(p=>'<label>'+esc(p.name)+'<select id="s'+p.id+'"><option value="">Status wählen</option><option>Anwesend</option><option>Abwesend</option><option>Entschuldigt</option></select></label>').join('')+
+ '<div class="row">'+abbrechen()+btn('Speichern und beenden','','primary')+'</div>',async()=>{
+  const values={}
+  for(const p of offen){
+   const id='s'+p.id
+   if(!$(id).value)return fehler('Bitte Status für '+p.name+' wählen.',id)
+   values[p.id]=$(id).value
+  }
+  await api('end',{session:s.id,values},true)
+  modal.close();await dashboard()
+ })
+}
+function markiereOffene(){
+ for(const select of modal.querySelectorAll('select')){
+  if(!select.value)select.value='Abwesend'
+  select.removeAttribute('aria-invalid')
+ }
+ $('problem').hidden=true
+}
+async function eingang(){
+ if(data){await logout()}
+ if(tablet){seite('tablet');karten();sync();return}
+ seite('pair')
+ view.innerHTML='<div class="box narrow">'+back()+'<h1>Eingangsgerät</h1><form id="connect"><label>Sechsstelliger Code<input class="code" id="code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off"></label><button class="primary">Verbinden</button></form></div>'
+ $('connect').onsubmit=async e=>{
+  e.preventDefault()
+  const button=e.target.querySelector('button')
+  if(button.disabled)return
+  button.disabled=true
+  button.textContent='Verbinde …'
+  let r
+  try{r=await api('pair',{code:$('code').value})}
+  finally{button.disabled=false;button.textContent='Verbinden'}
+  tablet=r.tablet
+  sichern()
+  eingang()
+ }
+}
+function sichern(){
+ localStorage.setItem('wartend',JSON.stringify(queue))
+ localStorage.setItem('tafel',JSON.stringify(tablet))
+ localStorage.setItem('offset',String(offset))
+}
+function karten(){
+ if(mode!=='tablet')return
+ view.innerHTML='<div class="row"><h1>'+esc(tablet.title)+'</h1><strong id="clock">'+zeit(jetzt())+'</strong></div><p>Tippe einmal auf deinen Namen.</p><div class="cards">'+tablet.people.map((p,i)=>{
+ const wartet=queue.some(q=>q.person===p.id)
+ return '<button '+(wartet||p.da?'disabled':'')+' class="'+(wartet?'orange':p.da?'green':'')+'" onclick="anmelden('+i+')">'+esc(p.name)+'<small>'+(wartet?'Lokal vorgemerkt':p.da?'✓ Angemeldet':'Antippen')+'</small></button>'
+ }).join('')+'</div>'+btn('Gerät trennen','trennen()')
+}
+function trennen(){
+ if(queue.length)return meldung('Erst ausstehende Ankünfte übertragen.')
+ fenster('<h2>Gerät trennen?</h2><p>Für eine neue Verbindung benötigst du einen neuen Code.</p><div class="row">'+abbrechen()+btn('Trennen','','primary')+'</div>',()=>{
+  if(queue.length)return fehler('Erst ausstehende Ankünfte übertragen.')
+  modal.close();tablet=null;sichern();home()
+ })
+}
+function anmelden(i){
+ const p=tablet.people[i]
+ if(p.da||queue.some(q=>q.person===p.id))return
+ queue.push({session:tablet.id,person:p.id,event:crypto.randomUUID(),time:jetzt(),offline:!navigator.onLine||queue.length>0})
+ sichern();karten();sync()
+}
+async function sync(){
+ if(!tablet||busy)return
+ busy=true
+ const old=tablet, before=JSON.stringify(tablet),had=queue.length
+ if(had&&mode==='tablet')$('net').textContent='Wird übertragen …'
+ try{
+  while(queue.length){
+   const q=queue[0]
+   await api('arrive',q)
+   queue.shift()
+   sichern()
+  }
+  const r=await api('tablet',{session:tablet.id})
+  if(tablet!==old)return
+  if(queue.length)return
+  tablet=r.tablet
+  if(tablet.end&&!queue.length){
+    tablet=null;sichern()
+    if(mode==='tablet'){modal.close();home();meldung('Kontrolle beendet.')}
+    return
+  }
+  sichern()
+  if(mode==='tablet'){
+   $('net').textContent='● Verbunden'
+   meldung()
+   if(before!==JSON.stringify(tablet)||had)karten()
+  }
+ }catch(e){
+  for(const q of queue)q.offline=true
+  sichern()
+  if(mode==='tablet'){
+    $('net').textContent='Offline · lokal gespeichert'
+    if(e.message==='Verbindung abgelaufen'){
+      if(!queue.length){modal.close();tablet=null;sichern();home();meldung('Verbindung abgelaufen. Bitte mit neuem Code verbinden.')}
+      else if(!modal.open)fenster('<h2>Verbindung abgelaufen</h2><p>Bitte diese Ankünfte der Lehrperson melden: '+esc(queue.map(q=>(tablet.people.find(p=>p.id===q.person)?.name||'')+' '+zeit(q.time)).join(', '))+'</p><div class="row">'+abbrechen()+btn('Gemeldet und lokal löschen','','primary')+'</div>',()=>{modal.close();tablet=null;queue=[];sichern();home()})
+    }else meldung('Übertragung ausstehend. Die Anmeldung wird automatisch erneut versucht.')
+  }
+ }finally{busy=false;if(!had&&queue.length)queueMicrotask(sync)}
+}
+offset=Number(localStorage.getItem('offset')||0)
+window.addEventListener('online',sync)
+setInterval(()=>{if(mode==='live'){zeichne();if(session()?.code&&session().until<=jetzt()&&view.querySelector('.code'))liste()};if($('clock'))$('clock').textContent=zeit(jetzt())},1000)
+setInterval(()=>{if(mode==='tablet'||queue.length)sync()},5000)
+setInterval(()=>{if(mode==='live')refresh()},5000)
+setInterval(()=>{if(mode==='dashboard')refresh()},15000)
+if(tablet)eingang()
+else home()
+</script></html>
