@@ -16,9 +16,13 @@ Das bestehende Testkonto behält die bisherigen Daten. Neue Konten starten mit l
 
 Unter Authentication → Sign In / Providers ist «Confirm email» ausgeschaltet. Bei neuen Konten wird der Besitz der E-Mail-Adresse nicht geprüft. Die Anmeldung erfordert weiterhin das Passwort. Verwende für Tests nur erfundene Schülerdaten.
 
+## Verlauf löschen
+
+Unter «Beendet · 10 Tage» eine Kontrolle öffnen und «Kontrolle löschen» wählen. «Verlauf löschen» entfernt nach Bestätigung alle angezeigten abgeschlossenen Kontrollen des eigenen Kontos einschliesslich Zeiten und Notizen. Klassen und laufende Kontrollen bleiben erhalten. Die Frist beginnt mit dem Abschluss und beträgt 240 Stunden. Offline-Geräte müssen sich für die Aktualisierung erneut verbinden.
+
 ## Grenzen
 Das Eingangstablet bestätigt keine Identität. Wer einen fremden Namen antippt, meldet diese Person an. Die erste Kopplung braucht Internet. Während einer Unterbrechung den Tab geöffnet lassen. Die lokale Warteschlange braucht verfügbaren Browserspeicher. Offline-Zeiten hängen von der Geräteuhr ab. Nach der Wiederverbindung erfolgt die Übertragung automatisch. Falls die Sitzung inzwischen beendet wurde, entscheidet die Lehrperson über nachgereichte Einträge. Das Tablet zeigt keine Lehrernotizen.
-Der Server löscht abgeschlossene Sitzungen nach 14 Tagen per Minutentakt. Offene Sitzungen müssen beendet werden. Klassen und Konten bleiben bestehen. Ein getrenntes Offline-Gerät kann den lokalen Stand erst bei erneuter Verbindung abgleichen. Vor einem echten Schuleinsatz Freigabe und Datenschutz mit der Schule klären.
+Der Server löscht abgeschlossene Sitzungen nach 10 Tagen per Minutentakt. Offene Sitzungen müssen beendet werden. Klassen und Konten bleiben bestehen. Ein getrenntes Offline-Gerät kann den lokalen Stand erst bei erneuter Verbindung abgleichen. Vor einem echten Schuleinsatz Freigabe und Datenschutz mit der Schule klären.
 
 ## Dateien
 index.html enthält die Oberfläche. server.js enthält die Serverlogik. worker.mjs kombiniert beides für den bereits veröffentlichten Worker. Die HTML-Datei allein benötigt die API unter /api. Die Lehreransicht nutzt Supabase JS vom CDN. schema.sql dokumentiert die Ersteinrichtung eines leeren Projekts. Der Zugangsschlüssel liegt ausschliesslich auf den Servern und ist nicht im ZIP. Für spätere Aktualisierungen das Cloudflare-Secret SCHLUESSEL erhalten.

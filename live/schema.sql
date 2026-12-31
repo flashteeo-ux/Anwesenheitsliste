@@ -37,6 +37,6 @@ revoke all on function public.schule(text,bigint,jsonb) from public,authenticate
 grant execute on function public.schule(text,bigint,jsonb) to anon;
 create extension if not exists pg_cron;
 select cron.schedule('anwesenheit_loeschen','* * * * *',$job$
- update innen.stand set version=version+1,daten=jsonb_set(daten,'{sessions}',coalesce((select jsonb_agg(v) from jsonb_array_elements(daten->'sessions') v where coalesce((v->>'end')::bigint,9223372036854775807)>extract(epoch from now()-interval '14 days')*1000),'[]'::jsonb))
- where exists (select 1 from jsonb_array_elements(daten->'sessions') v where (v->>'end')::bigint<=extract(epoch from now()-interval '14 days')*1000);
+ update innen.stand set version=version+1,daten=jsonb_set(daten,'{sessions}',coalesce((select jsonb_agg(v) from jsonb_array_elements(daten->'sessions') v where coalesce((v->>'end')::bigint,9223372036854775807)>extract(epoch from now()-interval '240 hours')*1000),'[]'::jsonb))
+ where exists (select 1 from jsonb_array_elements(daten->'sessions') v where (v->>'end')::bigint<=extract(epoch from now()-interval '240 hours')*1000);
 $job$);

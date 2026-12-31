@@ -254,7 +254,7 @@ async function refresh(){
   data=r
   if(mode==='dashboard') overview()
   else if(session()) liste()
-  else dashboard()
+  else {if(modal.open)modal.close();dashboard()}
  }catch(e){if(ticket!==request)return;$('net').textContent='Stand unbestätigt · Verbindung prüfen';meldung(e.message)}
 }
 function session(){return data.sessions.find(s=>s.id===active)}
@@ -266,13 +266,37 @@ function overview(){
    return btn((live?'● Live · ':'')+esc(s.title)+' · '+datum(s.start)+' · '+esc(s.lesson)+check+(live?' →':''),'openSession('+i+')',live?'history running':'history')
   }).join(' ')
  }
- const laufend=verlauf(true)
+ const laufend=verlauf(true), beendet=verlauf(false)
  view.innerHTML='<div class="row"><h1>Meine Klassen</h1>'+btn('Abmelden','logout()')+'</div>'+btn('+ Neue Klasse','editClass(-1)','primary')+
  (laufend?'<h2>Laufende Kontrollen</h2>'+laufend:'')+
  '<div class="grid">'+data.classes.map((c,i)=>'<div class="box"><h2>'+esc(c.title)+'</h2><p>'+c.names.length+' Mitglieder</p><div class="row">'+
  (c.names.length?btn('Kontrolle starten','begin('+i+')','primary'):btn('Namen hinzufügen','editClass('+i+')','primary'))+
- btn('Bearbeiten','editClass('+i+')')+'</div></div>').join('')+'</div><h2>Beendet · 14 Tage</h2>'+
- (verlauf(false)||'<p>Noch keine abgeschlossenen Kontrollen.</p>')
+ btn('Bearbeiten','editClass('+i+')')+'</div></div>').join('')+'</div><div class="row"><h2>Beendet · 10 Tage</h2>'+
+ (beendet?btn('Verlauf löschen','removeHistory()','danger'):'')+'</div>'+
+ (beendet||'<p>Noch keine abgeschlossenen Kontrollen.</p>')
+}
+function removeHistory(single){
+ const targets=single?[single]:data.sessions.filter(x=>x.end)
+ if(!targets.length)return
+ const ids=targets.map(x=>x.id)
+ const title=single?'Kontrolle löschen?':'Gesamten Verlauf löschen?'
+ const info=single?esc(single.title)+' · '+datum(single.start)+' · '+esc(single.lesson):
+  'Alle abgeschlossenen Kontrollen deines Kontos ('+ids.length+')'
+ const warning=targets.some(x=>x.people.some(p=>p.pending||p.review))?
+  '<p class="danger">Es gibt noch ungeklärte Rückfragen.</p>':''
+ fenster('<h2>'+title+'</h2><p><strong>'+info+'</strong></p>'+warning+
+  '<p>Alle zugehörigen Einträge, Zeiten und Notizen werden endgültig gelöscht. Klassen und laufende Kontrollen bleiben erhalten.</p>'+
+  '<div class="row">'+abbrechen()+btn('Endgültig löschen','','primary')+'</div>',async()=>{
+    const r=await api('removeHistory',{ids},true)
+    if(!r.removed)return fehler('Löschen fehlgeschlagen. Bitte erneut versuchen.')
+    modal.close()
+    data.sessions=data.sessions.filter(x=>!ids.includes(x.id))
+    await dashboard()
+    if(mode==='dashboard'&&$('net').textContent.includes('Verbunden'))
+     meldung(r.removed===1?'Kontrolle gelöscht.':r.removed+' Kontrollen gelöscht.')
+  })
+ modal.querySelector('.primary').style.background='#a32632'
+ modal.querySelector('button').focus()
 }
 function editClass(i){
  const c=data.classes[i]||{names:[]}
@@ -291,7 +315,7 @@ function editClass(i){
   if(mode==='dashboard'&&data?.classes.some(x=>x.title===title))meldung(title+' gespeichert.')
  })
  if(c.id)modal.querySelector('.danger').onclick=()=>{
-  fenster('<h2>«'+esc(c.title)+'» löschen?</h2><p>Die Klasse und ihre Namensliste werden entfernt. Laufende Kontrollen bleiben offen. Beendete Kontrollen bleiben bis zum Ablauf der 14 Tage erhalten.</p><div class="row">'+abbrechen()+btn('Klasse löschen','','primary')+'</div>',async()=>{
+  fenster('<h2>«'+esc(c.title)+'» löschen?</h2><p>Die Klasse und ihre Namensliste werden entfernt. Laufende Kontrollen bleiben offen. Beendete Kontrollen bleiben bis zum Ablauf der 10 Tage erhalten.</p><div class="row">'+abbrechen()+btn('Klasse löschen','','primary')+'</div>',async()=>{
    await api('delete',{id:c.id},true)
    modal.close();await dashboard()
   })
@@ -338,8 +362,8 @@ async function newCode(){
 function liste(){
  const s=session()
  const pair=s.paired?'Tablet gekoppelt':'Tablet verbinden'
- view.innerHTML='<div class="row">'+btn('← Klassen','dashboard()')+(s.end?'Beendet':btn('Kontrolle beenden','finish()','primary'))+'</div><h1>'+esc(s.title)+'</h1><p>'+datum(s.start)+' · '+esc(s.lesson)+' · Beginn '+zeit(s.start)+'</p>'+
- (s.end?'':'<div class="row box">'+(s.code&&s.until>jetzt()?'<div><small>Verbindungscode bis '+zeit(s.until)+'</small><strong class="code">'+s.code+'</strong></div>':pair)+btn('Neuer Code','newCode()')+'</div>')+
+ view.innerHTML='<div class="row">'+btn('← Klassen','dashboard()')+(s.end?btn('Kontrolle löschen','removeHistory(session())','danger'):btn('Kontrolle beenden','finish()','primary'))+'</div><h1>'+esc(s.title)+'</h1><p>'+datum(s.start)+' · '+esc(s.lesson)+' · Beginn '+zeit(s.start)+'</p>'+
+ (s.end?'<p>Beendet · Automatische Löschung am '+datum(s.end+864000000)+' um '+zeit(s.end+864000000)+' Uhr.</p>':'<div class="row box">'+(s.code&&s.until>jetzt()?'<div><small>Verbindungscode bis '+zeit(s.until)+'</small><strong class="code">'+s.code+'</strong></div>':pair)+btn('Neuer Code','newCode()')+'</div>')+
  '<h2>Anwesenheit</h2><div id="rows"></div>'
  zeichne()
 }
@@ -379,7 +403,7 @@ function editPerson(i){
 }
 function finish(){
  const s=session(),offen=s.people.filter(p=>p.status==='Unbekannt')
- fenster('<h2>Kontrolle beenden?</h2><p>'+(offen.length?'Bitte alle offenen Namen prüfen.':'Die Liste bleibt 14 Tage verfügbar.')+'</p>'+
+ fenster('<h2>Kontrolle beenden?</h2><p>'+(offen.length?'Bitte alle offenen Namen prüfen.':'Die Liste bleibt 10 Tage verfügbar.')+'</p>'+
  (offen.length?btn('Offene als abwesend markieren','markiereOffene()'):'')+offen.map(p=>'<label>'+esc(p.name)+'<select id="s'+p.id+'"><option value="">Status wählen</option><option>Anwesend</option><option>Abwesend</option><option>Entschuldigt</option></select></label>').join('')+
  '<div class="row">'+abbrechen()+btn('Speichern und beenden','','primary')+'</div>',async()=>{
   const values={}

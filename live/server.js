@@ -34,6 +34,7 @@ function tafel(s) {
 export function verarbeite(db,b,teacher,token,now) {
   const a=b.action
   const d=db.data
+  d.sessions=d.sessions.filter(x=>!x.end||x.end+10*tag>now)
   const owner=teacher===true?db.teacher:teacher
   const own=x=>!!owner && (x.owner||db.teacher)===owner
   const s=d.sessions.find(x=>x.id===b.session && (a==='tablet'||a==='arrive'||own(x)))
@@ -84,6 +85,13 @@ export function verarbeite(db,b,teacher,token,now) {
     else d.classes[pos]=item
   }else if(a==='delete'){
     d.classes=d.classes.filter(c=>!own(c)||c.id!==b.id)
+  }else if(a==='removeHistory'){
+    pruefe(Array.isArray(b.ids)&&b.ids.length>0,'Keine Kontrolle ausgewählt.')
+    const ids=new Set(b.ids)
+    const selected=x=>own(x)&&!!x.end&&ids.has(x.id)
+    pruefe(d.sessions.filter(selected).length===ids.size,'Verlauf geändert. Bitte neu öffnen.')
+    d.sessions=d.sessions.filter(x=>!selected(x))
+    result.removed=ids.size
   }else if(a==='start'){
     const c=d.classes.find(c=>own(c)&&c.id===b.id)
     pruefe(c && c.names.length,'Bitte zuerst Namen hinzufügen.')
@@ -168,7 +176,6 @@ export default {
     const now=Date.now()
     
     if(b.action==='config')return antwort({url,key})
-    db.data.sessions=db.data.sessions.filter(s=>!s.end||s.end+14*tag>now)
     const r=verarbeite(db,b,uid,token,now)
     if(r.read||await datenbank(env,{revision:db.version,inhalt:db.data})){
       const {cookie,...publicData}=r
